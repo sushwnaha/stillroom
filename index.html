@@ -251,6 +251,31 @@ dialog{max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain}
 .focus-view #leaveWritingFocus:is(:hover,:focus-visible){opacity:1}
 @media(hover:none){.focus-view:not(.clock-only) #leaveWritingFocus{opacity:.7}}
 @media(max-width:850px){.workspace-both.focus-view .stage{grid-template-rows:auto minmax(0,1fr);gap:8px}}
+.focus-view .stage::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:color-mix(in srgb,var(--base) var(--focus-cover),transparent)}
+.focus-view .stage.notes-stage::after{backdrop-filter:blur(var(--focus-blur))}
+.focus-view .notes-stage .notes-window{background:transparent;backdrop-filter:none}
+.workspace-notes .stage.notes-stage{
+ display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr);
+ height:clamp(480px,78dvh,840px);min-height:0;padding:0
+}
+.workspace-notes .notes-stage .notes-window{
+ grid-area:1/1;place-self:stretch;width:100%;height:100%;min-height:0;
+ border:0;border-radius:0;box-shadow:none
+}
+.workspace-notes .notebook-bar,.workspace-notes .note-footer{border-radius:0}
+.workspace-notes .stage .caption{display:none}
+.notes-stage .writing-page{
+ width:min(100%,76ch);margin-inline:auto;
+ padding:clamp(20px,4vh,46px) clamp(18px,4vw,46px) clamp(14px,3vh,30px)
+}
+.notes-stage #noteTitle{line-height:1.2;padding-bottom:.48em}
+.focus-view .stage.notes-stage{padding:0}
+.workspace-notes.focus-view .stage.notes-stage{height:100dvh}
+.focus-view .notes-stage .writing-page{padding-top:max(clamp(26px,7vh,72px),env(safe-area-inset-top));padding-bottom:max(18px,env(safe-area-inset-bottom))}
+@media(max-width:850px){
+ .workspace-both.focus-view .stage.notes-stage{gap:0}
+ .workspace-both.focus-view .stage>.panel{padding-top:12px}
+}
 </style></head><body>
 <header><div class="brand">
 <div class="brand-copy"><span class="brand-name"><span aria-hidden="true" class="brand-mark">✺</span> Stillroom</span></div>
@@ -300,6 +325,8 @@ dialog{max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain}
     <div class="row" hidden id="fitLabel"><label for="fit">Image fit</label><select id="fit"><option value="cover">Fill frame</option><option value="contain">Show entire image</option></select></div>
      <div class="row" hidden id="zoomLabel"><label for="zoom">Zoom</label><div class="range-control"><input id="zoom" type="range" min="100" max="400" step="1" value="100"><output id="zoomValue" for="zoom">100%</output></div></div>
      <div class="row" hidden id="dimLabel"><label for="dim">Dim image</label><div class="range-control"><input id="dim" type="range" min="0" max="85" value="35"><output id="dimValue" for="dim">35%</output></div></div>
+    <div class="row"><label for="focusTransparency">Focus transparency</label><div class="range-control"><input id="focusTransparency" type="range" min="0" max="100" step="1" aria-describedby="focusTransparencyHelp"><output id="focusTransparencyValue" for="focusTransparency"></output></div></div>
+    <p id="focusTransparencyHelp" class="hint">In Focus view, 0% gives you a solid background. At 100%, your wallpaper or theme shows through fully.</p>
     <p id="feedback" class="hint" role="status"></p>
    </section>
    <section id="timerStyleCard" class="card" aria-labelledby="timerTitle">
@@ -392,6 +419,7 @@ let panX=numeric(saved.panX,0,-10,10),panY=numeric(saved.panY,0,-10,10);
 let timerMode=choice(saved.timerMode,['theme','adaptive','custom'],'theme'),timerColor=validHex(saved.timerColor)?saved.timerColor:'#ffffff';
 let timerFont=choice(saved.timerFont,['serif','sans','mono'],'serif'),timerSize=numeric(saved.timerSize,100,70,130);
 let timerAlign=choice(saved.timerAlign,['left','center','right'],'center'),shadow=numeric(saved.shadow,68,0,100);
+let focusTransparency=numeric(saved.focusTransparency,80,0,100);
 let appearanceMode=choice(saved.appearanceMode,['auto','dark','light'],'auto'),vibrancy=numeric(saved.vibrancy,100,0,200);
 let overrides=isObject(saved.overrides)?saved.overrides:{};
 const fonts={serif:'Georgia, "Times New Roman", serif',sans:'"Segoe UI", Arial, sans-serif',mono:'"Cascadia Mono", Consolas, monospace'};
@@ -412,7 +440,7 @@ let photoURL='',naturalWidth=0,naturalHeight=0,pixels=null,extracted=null,active
 function save(){
  try{localStorage.setItem(key,JSON.stringify({
    matcherVersion:3,lengths,mode,left,end,paused,round,fit,dim,zoom,panX,panY,palette,custom:Boolean(photoURL),
-  overrides,appearanceMode,vibrancy,timerMode,timerColor,timerFont,timerSize,timerAlign,shadow,swatchTarget
+  overrides,focusTransparency,appearanceMode,vibrancy,timerMode,timerColor,timerFont,timerSize,timerAlign,shadow,swatchTarget
    }));$('storageWarning').textContent=''}catch{
     const message='Your browser could not save timer settings. Changes will last only for this visit.';
     if($('storageWarning').textContent!==message)$('storageWarning').textContent=message;
@@ -702,6 +730,7 @@ function adaptiveColor(target=$('clock'),surfaceOpacity=0){
  const left=clock.left-frame.left,top=clock.top-frame.top;
  const imageLeft=(w-iw)/2+panX*w,imageTop=(h-ih)/2+panY*h;
  const samples=[],base=rgb(activeTheme.base);
+ const inFocus=document.body.classList.contains('focus-view');
  for(let row=0;row<5;row++)for(let col=0;col<12;col++){
   const x=(left+(col+.5)*clock.width/12-imageLeft)/iw,y=(top+(row+.5)*clock.height/5-imageTop)/ih;
   let color=base;
@@ -709,7 +738,7 @@ function adaptiveColor(target=$('clock'),surfaceOpacity=0){
    const i=(Math.floor(y*pixels.height)*pixels.width+Math.floor(x*pixels.width))*4,alpha=pixels.data[i+3]/255;
    color=mix(base,[pixels.data[i],pixels.data[i+1],pixels.data[i+2]],alpha);
   }
-  samples.push(mix(mix(color,[0,0,0],dim/100),rgb(activeTheme.surface),surfaceOpacity));
+  samples.push(inFocus?mix(base,color,focusTransparency/100):mix(mix(color,[0,0,0],dim/100),rgb(activeTheme.surface),surfaceOpacity));
  }
  const seed=toLab(rgb(activeTheme.heading)),light=tone(seed,.94,.35),dark=tone(seed,.16,.35);
  const score=c=>samples.reduce((total,s)=>total+Math.log(contrast(c,s)),0);
@@ -910,6 +939,19 @@ $('form').onsubmit=event=>{
  event.preventDefault();const next=durationInputs.map(input=>Number(input.value));
  if(next.some(value=>!Number.isInteger(value)||value<1||value>180)){ $('form').reportValidity();return }
  const changed=next[mode]!==lengths[mode];clearTimerUndo();lengths=next;if(changed)resetTimer();save();$('dialog').close();
+};
+function syncFocusTransparency(){
+ $('focusTransparency').value=focusTransparency;
+ $('focusTransparencyValue').textContent=focusTransparency+'%';
+ $('focusTransparency').setAttribute('aria-valuetext',focusTransparency+'% transparent');
+ document.body.style.setProperty('--focus-cover',(100-focusTransparency)+'%');
+ document.body.style.setProperty('--focus-blur',(1-focusTransparency/100)*9+'px');
+}
+syncFocusTransparency();
+$('focusTransparency').oninput=()=>{
+ focusTransparency=Number($('focusTransparency').value);
+ syncFocusTransparency();
+ save();
 };
 function setFocusView(enable){
  document.body.classList.toggle('focus-view',enable);
