@@ -235,12 +235,28 @@ dialog{max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain}
 .clock-only .clock{margin:0}
 .clock-only #exitFocus{display:block;position:absolute;inset:0;width:100%;border:0;background:transparent;padding:0}
 @media(pointer:coarse){.format-tools button,.font-size-tools button{min-width:36px;min-height:40px}}
+
+#leaveWritingFocus{display:none}
+.focus-view header,.focus-view main>:not(.stage):not(#leaveWritingFocus),
+.focus-view .stage>.caption,.focus-view .session-meter,.focus-view .panel>:not(.clock):not(#exitFocus),
+.focus-view .notes-window>:not(.writing-page),.focus-view .ink-sparks{display:none!important}
+.focus-view main{width:100%;padding:0}
+.focus-view .stage{height:100dvh;min-height:0;border:0;border-radius:0;box-shadow:none}
+.focus-view .stage.notes-stage{padding:clamp(12px,4vw,56px);align-items:stretch}
+.focus-view .notes-stage .notes-window{align-self:stretch;height:auto;min-height:0;border:0;border-radius:0;box-shadow:none}
+.focus-view .writing-page{min-height:0;padding-block:clamp(18px,4vh,48px)}
+.focus-view #noteTitle::placeholder,.focus-view #noteBody::placeholder{opacity:0}
+.focus-view #noteBody{background-image:none}
+.focus-view:not(.clock-only) #leaveWritingFocus{display:grid;place-items:center;position:fixed;z-index:5;right:8px;top:8px;width:40px;height:40px;padding:0;border:0;opacity:0}
+.focus-view #leaveWritingFocus:is(:hover,:focus-visible){opacity:1}
+@media(hover:none){.focus-view:not(.clock-only) #leaveWritingFocus{opacity:.7}}
+@media(max-width:850px){.workspace-both.focus-view .stage{grid-template-rows:auto minmax(0,1fr);gap:8px}}
 </style></head><body>
 <header><div class="brand">
 <div class="brand-copy"><span class="brand-name"><span aria-hidden="true" class="brand-mark">✺</span> Stillroom</span></div>
-</div><div class="header-actions"><button id="focusView" aria-pressed="false">&#9974; Focus view</button><button id="settings">Timer settings</button></div></header>
+</div><div class="header-actions"><button title="Focus view. Press Escape to return." id="focusView" aria-pressed="false">&#9974; Focus view</button><button id="settings">Timer settings</button></div></header>
 <main>
-<div class="workspace-bar"><div class="workspace-switch" role="group" aria-label="Workspace view"><button type="button" data-view="timer" aria-pressed="true">Timer</button><button type="button" data-view="notes" aria-pressed="false">Notes</button><button type="button" data-view="both" aria-pressed="false">Side by side</button></div><button type="button" id="workspaceTimer" class="subtle" title="Show timer" hidden></button></div><p id="workspaceNotice" class="hint" role="status" hidden></p>
+<button id="leaveWritingFocus" aria-label="Exit focus view" title="Exit focus view"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6"/></svg></button><div class="workspace-bar"><div class="workspace-switch" role="group" aria-label="Workspace view"><button type="button" data-view="timer" aria-pressed="true">Timer</button><button type="button" data-view="notes" aria-pressed="false">Notes</button><button type="button" data-view="both" aria-pressed="false">Side by side</button></div><button type="button" id="workspaceTimer" class="subtle" title="Show timer" hidden></button></div><p id="workspaceNotice" class="hint" role="status" hidden></p>
 <section class="stage" tabindex="0" aria-label="Study timer" aria-describedby="framingHelp" data-align="center">
  <img hidden id="photo" alt="" draggable="false">
  <div class="panel">
@@ -376,7 +392,7 @@ let panX=numeric(saved.panX,0,-10,10),panY=numeric(saved.panY,0,-10,10);
 let timerMode=choice(saved.timerMode,['theme','adaptive','custom'],'theme'),timerColor=validHex(saved.timerColor)?saved.timerColor:'#ffffff';
 let timerFont=choice(saved.timerFont,['serif','sans','mono'],'serif'),timerSize=numeric(saved.timerSize,100,70,130);
 let timerAlign=choice(saved.timerAlign,['left','center','right'],'center'),shadow=numeric(saved.shadow,68,0,100);
-let appearanceMode=choice(saved.appearanceMode,['auto','dark','light'],'auto'),vibrancy=numeric(saved.vibrancy,125,0,200);
+let appearanceMode=choice(saved.appearanceMode,['auto','dark','light'],'auto'),vibrancy=numeric(saved.vibrancy,100,0,200);
 let overrides=isObject(saved.overrides)?saved.overrides:{};
 const fonts={serif:'Georgia, "Times New Roman", serif',sans:'"Segoe UI", Arial, sans-serif',mono:'"Cascadia Mono", Consolas, monospace'};
 const roleNames={base:'Background',surface:'Panels',ink:'Body text',heading:'Headings',accent:'Accent',glow:'Gradient 1',haze:'Gradient 2',line:'Borders'};
@@ -430,12 +446,11 @@ function tone(color,lightness,strength=1){
 const chroma=c=>Math.hypot(c[1],c[2]);
 const distance=(a,b)=>Math.hypot((a[0]-b[0])*.5,a[1]-b[1],a[2]-b[2]);
 function analyzePixels(frames){
- const bins=new Map();let total=0,mean=0;
- for(const {pixels:{data,width,height},weight:duration} of frames){
+ const bins=new Map();let total=0;
+ for(const {pixels:{data},weight:duration} of frames){
  for(let i=0;i<data.length;i+=4){
   const alpha=data[i+3]/255;if(alpha<.025)continue;
-  const pixel=i/4,x=(pixel%width+.5)/width-.5,y=(Math.floor(pixel/width)+.5)/height-.5;
-  const weight=duration*alpha*(1.4-x*x-y*y);
+  const weight=duration*alpha;
   const key=(data[i]>>4)*256+(data[i+1]>>4)*16+(data[i+2]>>4);
   const bin=bins.get(key)||{weight:0,sum:[0,0,0],sample:[data[i],data[i+1],data[i+2]]};bin.weight+=weight;
   for(let j=0;j<3;j++)bin.sum[j]+=data[i+j]*weight;
@@ -445,17 +460,27 @@ function analyzePixels(frames){
  if(!total)return null;
  const groups=[];
  for(const bin of [...bins.values()].sort((a,b)=>b.weight-a.weight)){
-  const color=toLab(bin.sum.map(v=>v/bin.weight));mean+=color[0]*bin.weight/total;
+  const color=toLab(bin.sum.map(v=>v/bin.weight));
   let group=null,nearest=.075;
    for(const candidate of groups){
     const gap=Math.hypot(color[0]-candidate.color[0],color[1]-candidate.color[1],color[2]-candidate.color[2]);
     if(gap<nearest){nearest=gap;group=candidate}
    }
-  if(group){group.color=mix(group.color,color,bin.weight/(group.weight+bin.weight));group.weight+=bin.weight}
-  else groups.push({color,weight:bin.weight,sample:bin.sample});
+  if(group){group.members.push(bin);group.color=mix(group.color,color,bin.weight/(group.weight+bin.weight));group.weight+=bin.weight}
+  else groups.push({color,weight:bin.weight,members:[bin]});
  }
  groups.sort((a,b)=>b.weight-a.weight);
  const prominent=groups.filter(g=>g.weight>=total*.004),candidates=prominent.length?prominent:groups;
+ // Anchor each cluster to an observed color near its center.
+ for(const group of groups){
+  let nearest=Infinity;
+  for(const bin of group.members){
+   const lab=toLab(bin.sample);
+   const gap=Math.hypot(...lab.map((v,i)=>v-group.color[i]));
+   if(gap<nearest){nearest=gap;group.sample=bin.sample}
+  }
+  group.color=toLab(group.sample);
+ }
  const main=groups[0].color;
  function pick(previous){
   let result=main,best=-1;
@@ -466,21 +491,22 @@ function analyzePixels(frames){
   }return result;
  }
  const accent=pick([main]),secondary=pick([main,accent]);
- const base=chroma(main)<.025&&chroma(accent)>.045?accent:main;
+ const base=main;
  const swatches=[main,accent,secondary];
  for(const {color} of groups){
   if(swatches.every(p=>Math.hypot(...color.map((v,i)=>v-p[i]))>.075))swatches.push(color);
   if(swatches.length>=7)break;
  }
- return {base,accent,secondary,light:mean>.70,colors:[...new Set(swatches.map(c=>hex(groups.find(g=>g.color===c).sample)))]};
+ return {base,accent,secondary,accentHex:hex(groups.find(g=>g.color===accent).sample),light:luminance(groups[0].sample)>.179,colors:[...new Set(swatches.map(c=>hex(groups.find(g=>g.color===c).sample)))]};
 }
 // Keep the original image for display. Only the small analysis frames go through canvas.
 function sampleFrame(image, width, height) {
-  const scale = Math.min(1, 128 / Math.max(width, height));
+  const scale = Math.min(1, 256 / Math.max(width, height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled=false;
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
@@ -511,22 +537,36 @@ async function sampleWallpaper(blob, probe) {
   return { pixels: first, colors: analyzePixels(frames) };
 }
 
-function makePalette(colors,variant='auto',strength=1.25){
- if(!colors){const neutral=toLab([128,128,128]);colors={base:neutral,accent:neutral,secondary:neutral,light:false}}
- const light=variant==='auto'?colors.light:variant==='light';
+function makePalette(colors,variant='auto',strength=1){
+ if(!colors)return preset('original');
  const {base:seed,accent,secondary}=colors;
- const base=tone(seed,light?.90:.25,strength*.65),surface=tone(seed,light?.95:.31,strength*.48);
- const glow=tone(seed,light?.84:.38,strength),haze=tone(secondary,light?.86:.35,strength);
- function readable(seed,start){
-  const backgrounds=[base,surface,glow,haze];
-  for(let i=0;i<48;i++){
-   const color=tone(seed,light?start-i*.009:start+i*.005,strength);
-   if(backgrounds.every(b=>contrast(b,color)>=4.8))return color;
-  }return light?[0,0,0]:[255,255,255];
+ const source=strength===1?rgb(colors.colors[0]):tone(seed,seed[0],strength);
+ const light=variant==='auto'?luminance(source)>.179:variant==='light';
+ const base=variant==='auto'?source:tone(seed,light?Math.max(.87,seed[0]):Math.min(.32,seed[0]),strength);
+ const text=light?[0,0,0]:[255,255,255];
+ // Keep the dominant color intact. Bring adjacent surfaces toward it only
+ // as far as needed for one legible text color across the page.
+ function surfaceColor(target){
+  for(let n=0;n<=20;n++){
+   const color=mix(target,base,n/20);
+   if(contrast(color,text)>=4.5)return color;
+  }
+  return base;
+ }
+ const accentColor=strength===1?rgb(colors.accentHex):tone(accent,accent[0],strength);
+ const surface=surfaceColor(mix(base,light?[255,255,255]:[236,236,236],.10));
+ const glow=surfaceColor(mix(base,accentColor,.20));
+ const haze=surfaceColor(mix(base,tone(secondary,secondary[0],strength),.24));
+ function readable(candidate){
+  for(let n=0;n<=40;n++){
+   const color=mix(candidate,text,n/40).map(Math.round);
+   if([base,surface,glow,haze].every(bg=>contrast(color,bg)>=4.5))return color;
+  }
+  return text;
  }
  return {base:hex(base),surface:hex(surface),glow:hex(glow),haze:hex(haze),
-  ink:hex(readable(secondary,light?.36:.80)),heading:hex(readable(accent,light?.37:.82)),
-  line:hex(tone(seed,light?.63:.52,strength*.65)),accent:hex(tone(accent,light?.55:.76,strength))};
+  ink:hex(readable(base)),heading:hex(readable(accentColor)),
+  line:hex(mix(base,text,.35)),accent:hex(accentColor)};
 }
 function preset(name){
  const [base,surface,ink,line,glow,haze,accent]=presetArrays[name];return {base,surface,ink,line,glow,haze,accent,heading:ink};
@@ -876,11 +916,11 @@ function setFocusView(enable){
  const clockOnly=enable && workspaceView==='timer';
  document.body.classList.toggle('clock-only',clockOnly);
  $('focusView').setAttribute('aria-pressed',String(enable));
- (clockOnly?$('exitFocus'):$('focusView')).focus({preventScroll:true});
+ (enable?(clockOnly?$('exitFocus'):$('noteBody')):$('focusView')).focus({preventScroll:true});
  $('focusView').textContent=enable?'\u2715 Exit focus view':'\u26f6 Focus view';
  requestAnimationFrame(()=>{frameImage();updateTimerStyle()});
 }
-$('exitFocus').onclick=()=>setFocusView(false);
+$('exitFocus').onclick=$('leaveWritingFocus').onclick=()=>setFocusView(false);
 $('focusView').onclick=()=>setFocusView(!document.body.classList.contains('focus-view'));
 document.addEventListener('keydown',event=>{
  if(event.key==='Escape'&&!$('dialog').open&&!$('notesDialog').open&&document.body.classList.contains('focus-view'))setFocusView(false);
